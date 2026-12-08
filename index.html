@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Image Reshaper</title>
+<meta name="claude:search" content="A browser tool that fixes stretched or elongated images. Load a photo, choose to adjust only its width or only its height, set the new size by slider, pixels or a target aspect ratio such as 1:1 or 16:9, then download the result. Also known as an image aspect ratio fixer or unstretch tool.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{
+  --bg:#eef1f4;--panel:#ffffff;--ink:#16202b;--mute:#5d6b7a;--line:#d3dae1;--accent:#0b5fd1;--accent-ink:#ffffff;--stage:#dfe5ea;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){--bg:#10161c;--panel:#18212a;--ink:#e8edf2;--mute:#8e9cab;--line:#2a3643;--accent:#5aa2ff;--accent-ink:#06182e;--stage:#0c1116}
+}
+:root[data-theme="dark"]{--bg:#10161c;--panel:#18212a;--ink:#e8edf2;--mute:#8e9cab;--line:#2a3643;--accent:#5aa2ff;--accent-ink:#06182e;--stage:#0c1116}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:1.5rem;margin:0 0 4px;letter-spacing:-.01em}
+.sub{color:var(--mute);margin:0 0 18px;max-width:60ch}
+.grid{display:grid;grid-template-columns:1fr;gap:16px}
+@media(min-width:860px){.grid{grid-template-columns:minmax(0,1fr) 320px}}
+.stage{background:var(--stage);border:1px solid var(--line);border-radius:10px;min-height:280px;display:flex;align-items:center;justify-content:center;overflow:auto;padding:14px;position:relative}
+.stage canvas{max-width:100%;height:auto;display:block;background:repeating-conic-gradient(#8883 0 25%,transparent 0 50%) 0 0/16px 16px}
+.drop{text-align:center;color:var(--mute);cursor:pointer;padding:30px;width:100%}
+.drop b{color:var(--ink);display:block;font-size:1.05rem;margin-bottom:4px}
+.drop.over{outline:2px dashed var(--accent);outline-offset:-8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:16px}
+fieldset{border:0;padding:0;margin:0}
+legend,.lbl{font-size:.85rem;font-weight:600;margin-bottom:6px;padding:0}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg label{margin:0}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:block;text-align:center;padding:9px 6px;cursor:pointer;font-size:.95rem}
+.seg input:checked+span{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.seg input:focus-visible+span{outline:2px solid var(--ink);outline-offset:-3px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.row{display:flex;gap:8px;align-items:center}
+input[type=number]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;padding:8px 12px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+.stat{font-variant-numeric:tabular-nums;color:var(--mute);font-size:.9rem;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.stat b{color:var(--ink);font-weight:600}
+.msg{color:var(--mute);font-size:.85rem;min-height:1.2em}
+select{padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+</style>
+</head>
+<body>
+<main>
+  <h1>Image Reshaper</h1>
+  <p class="sub">Fix stretched or squashed images. Change only the width or only the height, and keep the other side exactly as it is.</p>
+
+  <div class="grid">
+    <div class="stage" id="stage">
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose an image">
+        <b>Drop an image here</b>
+        Or tap to choose a file. You can also paste one.
+      </div>
+      <canvas id="cv" hidden></canvas>
+    </div>
+
+    <div class="panel">
+      <fieldset>
+        <legend>Side to adjust</legend>
+        <div class="seg">
+          <label><input type="radio" name="axis" value="w" checked><span>Width</span></label>
+          <label><input type="radio" name="axis" value="h"><span>Height</span></label>
+        </div>
+      </fieldset>
+
+      <div>
+        <div class="lbl"><label for="scale">Scale: <span id="pct">100%</span></label></div>
+        <input type="range" id="scale" min="20" max="250" value="100" disabled>
+      </div>
+
+      <div>
+        <div class="lbl"><label for="px">New size in pixels</label></div>
+        <div class="row"><input type="number" id="px" min="1" max="8000" disabled><span>px</span></div>
+      </div>
+
+      <div>
+        <div class="lbl">Match a shape</div>
+        <div class="chips" id="chips">
+          <button data-r="1">1:1</button>
+          <button data-r="1.3333">4:3</button>
+          <button data-r="1.5">3:2</button>
+          <button data-r="1.7778">16:9</button>
+          <button data-r="0.75">3:4</button>
+          <button data-r="0.5625">9:16</button>
+        </div>
+      </div>
+
+      <div class="stat"><span>Original <b id="o">–</b></span><span>Result <b id="r">–</b></span></div>
+
+      <div>
+        <div class="lbl"><label for="fmt">Save as</label></div>
+        <div class="row">
+          <select id="fmt"><option value="image/png">PNG</option><option value="image/jpeg">JPEG</option><option value="image/webp">WebP</option></select>
+          <button id="reset" disabled>Reset</button>
+          <button id="save" class="primary" disabled>Download</button>
+        </div>
+      </div>
+      <div class="msg" id="msg" role="status"></div>
+    </div>
+  </div>
+  <input type="file" id="file" accept="image/*" hidden>
+</main>
+
+<script>
+(function(){
+  var img=null, name="image", axis="w";
+  var $=function(id){return document.getElementById(id)};
+  var cv=$("cv"), ctx=cv.getContext("2d"), drop=$("drop"), file=$("file");
+  var scale=$("scale"), px=$("px"), pct=$("pct"), msg=$("msg");
+  var MAX=8000;
+
+  function ctrls(on){
+    [scale,px,$("reset"),$("save")].forEach(function(e){e.disabled=!on});
+    document.querySelectorAll("#chips button").forEach(function(b){b.disabled=!on});
+  }
+  ctrls(false);
+
+  function load(f){
+    if(!f||f.type.indexOf("image/")!==0){msg.textContent="That file isn’t an image. Choose a PNG, JPEG, WebP or GIF.";return}
+    var url=URL.createObjectURL(f), im=new Image();
+    im.onload=function(){
+      img=im; name=(f.name||"image").replace(/\.[^.]+$/,"");
+      cv.hidden=false; drop.hidden=true; ctrls(true);
+      $("o").textContent=im.naturalWidth+" × "+im.naturalHeight;
+      setAxis(axis,true); msg.textContent="";
+    };
+    im.onerror=function(){msg.textContent="This image couldn’t be read. Try another file."};
+    im.src=url;
+  }
+
+  function base(){return axis==="w"?img.naturalWidth:img.naturalHeight}
+
+  function setSize(v){
+    if(!img)return;
+    v=Math.max(1,Math.min(MAX,Math.round(v)));
+    var w=axis==="w"?v:img.naturalWidth, h=axis==="h"?v:img.naturalHeight;
+    cv.width=w; cv.height=h;
+    ctx.clearRect(0,0,w,h);
+    ctx.imageSmoothingQuality="high";
+    ctx.drawImage(img,0,0,w,h);
+    px.value=v;
+    var p=Math.round(v/base()*100);
+    pct.textContent=p+"%";
+    scale.value=Math.max(+scale.min,Math.min(+scale.max,p));
+    $("r").textContent=w+" × "+h;
+    msg.textContent=v===MAX?"Capped at "+MAX+" px.":"";
+  }
+
+  function setAxis(a,keep){
+    axis=a;
+    document.querySelector('input[name=axis][value='+a+']').checked=true;
+    setSize(base());
+  }
+
+  document.querySelectorAll("input[name=axis]").forEach(function(r){
+    r.addEventListener("change",function(){ if(img) setAxis(r.value); else axis=r.value; });
+  });
+  scale.addEventListener("input",function(){ if(img) setSize(base()*scale.value/100) });
+  px.addEventListener("input",function(){ if(img&&px.value) setSize(+px.value) });
+
+  $("chips").addEventListener("click",function(e){
+    var b=e.target.closest("button"); if(!b||!img)return;
+    var r=parseFloat(b.dataset.r); // target width / height
+    if(axis==="w") setSize(img.naturalHeight*r); else setSize(img.naturalWidth/r);
+  });
+
+  $("reset").addEventListener("click",function(){ if(img) setSize(base()) });
+
+  $("save").addEventListener("click",function(){
+    if(!img)return;
+    var type=$("fmt").value, ext=type.split("/")[1].replace("jpeg","jpg");
+    cv.toBlob(function(b){
+      if(!b){msg.textContent="Saving failed. Try a smaller size or another format.";return}
+      var a=document.createElement("a");
+      a.href=URL.createObjectURL(b); a.download=name+"-"+cv.width+"x"+cv.height+"."+ext;
+      document.body.appendChild(a); a.click(); a.remove();
+      msg.textContent="Downloaded "+a.download;
+    },type,0.92);
+  });
+
+  drop.addEventListener("click",function(){file.click()});
+  drop.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();file.click()}});
+  cv.addEventListener("dblclick",function(){file.click()});
+  file.addEventListener("change",function(){ if(file.files[0]) load(file.files[0]); file.value="" });
+
+  var st=$("stage");
+  ["dragenter","dragover"].forEach(function(t){st.addEventListener(t,function(e){e.preventDefault();drop.classList.add("over")})});
+  ["dragleave","drop"].forEach(function(t){st.addEventListener(t,function(e){e.preventDefault();drop.classList.remove("over")})});
+  st.addEventListener("drop",function(e){ var f=e.dataTransfer&&e.dataTransfer.files[0]; if(f) load(f) });
+  document.addEventListener("paste",function(e){
+    var items=(e.clipboardData&&e.clipboardData.items)||[];
+    for(var i=0;i<items.length;i++){ if(items[i].type.indexOf("image/")===0){ load(items[i].getAsFile()); break } }
+  });
+})();
+</script>
+</body>
+</html>
